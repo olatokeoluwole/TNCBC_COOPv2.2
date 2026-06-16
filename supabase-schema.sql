@@ -69,18 +69,26 @@ ALTER TABLE public.transactions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.receipts ENABLE ROW LEVEL SECURITY;
 
 -- Pre_registered Policy
+DROP POLICY IF EXISTS "Admins have full access to pre_registered" ON public.pre_registered;
 CREATE POLICY "Admins have full access to pre_registered" ON public.pre_registered 
   FOR ALL USING (public.check_is_admin());
 
 -- Profiles Policies
+DROP POLICY IF EXISTS "Users can view own profile" ON public.profiles;
+DROP POLICY IF EXISTS "Admins can view all profiles" ON public.profiles;
 CREATE POLICY "Users can view own profile" ON public.profiles FOR SELECT USING (auth.uid() = id);
 CREATE POLICY "Admins can view all profiles" ON public.profiles FOR ALL USING (public.check_is_admin());
 
 -- Transactions Policies
+DROP POLICY IF EXISTS "Users can view own transactions" ON public.transactions;
+DROP POLICY IF EXISTS "Admins can manage all transactions" ON public.transactions;
 CREATE POLICY "Users can view own transactions" ON public.transactions FOR SELECT USING (auth.uid() = user_id);
 CREATE POLICY "Admins can manage all transactions" ON public.transactions FOR ALL USING (public.check_is_admin());
 
 -- Receipts Policies
+DROP POLICY IF EXISTS "Users can insert and view own receipts" ON public.receipts;
+DROP POLICY IF EXISTS "Users can insert own receipts" ON public.receipts;
+DROP POLICY IF EXISTS "Admins can view and update all receipts" ON public.receipts;
 CREATE POLICY "Users can insert and view own receipts" ON public.receipts FOR SELECT USING (auth.uid() = user_id);
 CREATE POLICY "Users can insert own receipts" ON public.receipts FOR INSERT WITH CHECK (auth.uid() = user_id);
 CREATE POLICY "Admins can view and update all receipts" ON public.receipts FOR ALL USING (public.check_is_admin());
@@ -129,3 +137,20 @@ DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
 CREATE TRIGGER on_auth_user_created
   AFTER INSERT ON auth.users
   FOR EACH ROW EXECUTE PROCEDURE public.handle_new_user();
+
+-- 4. Storage Bucket Setup
+INSERT INTO storage.buckets (id, name, public) VALUES ('receipts', 'receipts', false) ON CONFLICT DO NOTHING;
+
+-- Storage object policies
+DROP POLICY IF EXISTS "Users can upload own receipt files" ON storage.objects;
+DROP POLICY IF EXISTS "Users can view own receipt files" ON storage.objects;
+DROP POLICY IF EXISTS "Admins have full access to receipt files" ON storage.objects;
+
+CREATE POLICY "Users can upload own receipt files" ON storage.objects FOR INSERT 
+  WITH CHECK (bucket_id = 'receipts' AND auth.uid()::text = (string_to_array(name, '/'))[1]);
+
+CREATE POLICY "Users can view own receipt files" ON storage.objects FOR SELECT 
+  USING (bucket_id = 'receipts' AND auth.uid()::text = (string_to_array(name, '/'))[1]);
+
+CREATE POLICY "Admins have full access to receipt files" ON storage.objects FOR ALL 
+  USING (bucket_id = 'receipts' AND public.check_is_admin());

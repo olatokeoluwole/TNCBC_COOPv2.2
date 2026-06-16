@@ -75,15 +75,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const checkStatus = async () => {
     setLoading(true);
-    const { data: { session } } = await supabase.auth.getSession();
-    setSession(session);
-    setUser(session?.user ?? null);
-    if (session?.user) {
-      await fetchProfile(session.user.id, session.user.email, session.user.user_metadata?.full_name);
-    } else {
+    try {
+      const { data: { session }, error } = await supabase.auth.getSession();
+      if (error) throw error;
+      setSession(session);
+      setUser(session?.user ?? null);
+      if (session?.user) {
+        await fetchProfile(session.user.id, session.user.email, session.user.user_metadata?.full_name);
+      } else {
+        setProfile(null);
+      }
+    } catch (err) {
+      console.error("Auth status error:", err);
+      setSession(null);
+      setUser(null);
       setProfile(null);
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
 
   useEffect(() => {
@@ -94,7 +103,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           window.opener.postMessage({ type: 'OAUTH_SESSION', session }, '*');
           window.close();
         }
-      });
+      }).catch(err => console.error("Popup session error:", err));
       
       const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
         if (event === 'SIGNED_IN' && session) {
@@ -107,12 +116,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const handleMessage = async (event: MessageEvent) => {
       if (event.data?.type === 'OAUTH_SESSION' && event.data.session) {
-        const { session } = event.data;
-        await supabase.auth.setSession({
-          access_token: session.access_token,
-          refresh_token: session.refresh_token,
+        const { session: newSession } = event.data;
+        const { data, error } = await supabase.auth.setSession({
+          access_token: newSession.access_token,
+          refresh_token: newSession.refresh_token,
         });
-        checkStatus();
+        
+        if (error) {
+          console.error("Failed to set session from popup:", error);
+        } else if (data.session) {
+          setSession(data.session);
+          setUser(data.session.user);
+          await fetchProfile(data.session.user.id, data.session.user.email, data.session.user.user_metadata?.full_name);
+        }
       }
     };
     window.addEventListener('message', handleMessage);
